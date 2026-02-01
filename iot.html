@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IoT Water Monitor (Secure)</title>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-auth.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+    <style>
+        body { font-family: -apple-system, sans-serif; background: #f4f7f6; margin: 0; padding: 20px; text-align: center; }
+        .card { background: white; border-radius: 15px; padding: 20px; box-shadow: 0 4px 10px rgba(0,0,0,0.1); max-width: 400px; margin: 20px auto; position: relative; }
+        #pin-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(255,255,255,0.98); z-index: 1000; justify-content: center; align-items: center; flex-direction: column; }
+        input { width: 80%; padding: 12px; margin: 10px 0; border: 1px solid #ddd; border-radius: 8px; font-size: 16px; text-align: center; }
+        button { width: 85%; padding: 12px; background: #007aff; color: white; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; }
+        #dashboard { display: none; }
+    </style>
+</head>
+<body>
+
+    <div id="auth-screen" class="card">
+        <h2>IoT Water Monitor</h2>
+        <input type="email" id="email" placeholder="Email">
+        <input type="password" id="password" placeholder="Password">
+        <input type="password" id="reg-pin" placeholder="Set 4-Digit PIN (New Users)" maxlength="4">
+        <button onclick="handleLogin()">Login</button>
+        <button style="background:#5856d6; margin-top:10px;" onclick="handleSignUp()">Sign Up</button>
+    </div>
+
+    <div id="pin-overlay">
+        <h2>🔒 Security Lock</h2>
+        <p>Enter 4-digit PIN to continue</p>
+        <input type="password" id="input-pin" placeholder="****" maxlength="4" inputmode="numeric">
+        <button onclick="checkPin()">Unlock</button>
+    </div>
+
+    <div id="dashboard">
+        <div class="card">
+            <h3>Water Level: <span id="lvl" style="color:#007aff">-- mm</span></h3>
+            <p id="pmp">Status: --</p>
+        </div>
+    </div>
+
+    <script>
+        const firebaseConfig = { apiKey: "AIzaSyBtGTdYknYAgT44kmizV32Fp7wyK6QMN3k", databaseURL: "https://waterlevel-203bd-default-rtdb.firebaseio.com/" };
+        firebase.initializeApp(firebaseConfig);
+
+        let userPin = "";
+        let pinTimer;
+
+        // SIGN UP: Save PIN to Database
+        function handleSignUp() {
+            const e = document.getElementById('email').value;
+            const p = document.getElementById('password').value;
+            const pin = document.getElementById('reg-pin').value;
+            if(pin.length !== 4) return alert("PIN must be 4 digits!");
+
+            firebase.auth().createUserWithEmailAndPassword(e, p).then((u) => {
+                firebase.database().ref('/users/' + u.user.uid).set({ pin: pin });
+                alert("Account Created!");
+            });
+        }
+
+        // LOGIN
+        function handleLogin() {
+            firebase.auth().signInWithEmailAndPassword(document.getElementById('email').value, document.getElementById('password').value);
+        }
+
+        // UNLOCK DATA
+        function checkPin() {
+            if(document.getElementById('input-pin').value === userPin) {
+                document.getElementById('pin-overlay').style.display = 'none';
+                document.getElementById('input-pin').value = '';
+                resetSecurityTimer(); // Restart the 5-second countdown
+            } else {
+                alert("Wrong PIN!");
+            }
+        }
+
+        // 5-SECOND SECURITY TIMER
+        function resetSecurityTimer() {
+            clearInterval(pinTimer);
+            pinTimer = setInterval(() => {
+                document.getElementById('pin-overlay').style.display = 'flex';
+            }, 5000); // Trigger every 5 seconds
+        }
+
+        firebase.auth().onAuthStateChanged((user) => {
+            if (user) {
+                document.getElementById('auth-screen').style.display = 'none';
+                document.getElementById('dashboard').style.display = 'block';
+                
+                // Get the User's PIN from DB
+                firebase.database().ref('/users/' + user.uid + '/pin').once('value', (s) => {
+                    userPin = s.val();
+                    resetSecurityTimer();
+                });
+
+                // Get Live Data
+                firebase.database().ref('/users/' + user.uid + '/live').on('value', (s) => {
+                    const d = s.val();
+                    if(d) {
+                        document.getElementById('lvl').innerText = d.level_mm + " mm";
+                        document.getElementById('pmp').innerText = "PUMP: " + d.pump_status;
+                    }
+                });
+            }
+        });
+    </script>
+</body>
+</html>
